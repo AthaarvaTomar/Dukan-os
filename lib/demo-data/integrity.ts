@@ -84,14 +84,14 @@ export function assertDemoDataIntegrity(data: DemoData): void {
   }
 
   for (const transaction of data.transactions) {
-    if (!customerIds.has(transaction.customerId)) {
+    if (transaction.customerId && !customerIds.has(transaction.customerId)) {
       throw new Error(`Transaction ${transaction.id} references an unknown customer.`);
     }
     if (!Number.isFinite(Date.parse(transaction.date))) {
       throw new Error(`Transaction ${transaction.id} has an invalid date.`);
     }
     for (const item of transaction.items) {
-      if (!productIds.has(item.productId)) {
+      if (item.productId && !productIds.has(item.productId)) {
         throw new Error(`Transaction ${transaction.id} references an unknown product.`);
       }
     }

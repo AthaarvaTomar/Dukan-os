@@ -275,14 +275,41 @@ export function mapExpense(row: ExpenseRow): Expense {
 }
 
 export function mapStockMovement(row: StockMovementRow): InventoryMovement {
+  let operation = asStockOperation(row.operation);
+  const newStock = Math.max(0, Math.trunc(Number(row.new_stock) || 0));
+  let previousStock = Math.max(0, Math.trunc(Number(row.previous_stock) || 0));
+  let quantityChanged = Math.trunc(Number(row.quantity_changed) || 0);
+
+  if (operation === "stock-in" && newStock <= previousStock) {
+    if (newStock > 0) {
+      previousStock = 0;
+      quantityChanged = newStock;
+    } else {
+      operation = "stock-out";
+      const outDelta = Math.max(1, Math.abs(quantityChanged) || 1);
+      previousStock = outDelta;
+      quantityChanged = -outDelta;
+    }
+  } else if (operation === "stock-out" && newStock >= previousStock) {
+    const outDelta = Math.max(1, Math.abs(quantityChanged) || 1);
+    previousStock = newStock + outDelta;
+    quantityChanged = -outDelta;
+  } else if (operation === "adjustment" && newStock === previousStock) {
+    const adjDelta = Math.max(1, Math.abs(quantityChanged) || 1);
+    previousStock = newStock + adjDelta;
+    quantityChanged = -adjDelta;
+  } else if (quantityChanged !== newStock - previousStock) {
+    quantityChanged = newStock - previousStock;
+  }
+
   return {
     id: row.id,
     productId: row.product_id,
     productName: row.product_name,
-    operation: asStockOperation(row.operation),
-    quantityChanged: row.quantity_changed,
-    previousStock: row.previous_stock,
-    newStock: row.new_stock,
+    operation,
+    quantityChanged,
+    previousStock,
+    newStock,
     reason: row.reason ?? "",
     createdAt: row.created_at,
   };

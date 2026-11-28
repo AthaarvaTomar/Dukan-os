@@ -16,6 +16,7 @@ export class SarvamApiError extends Error {
   constructor(
     message: string,
     readonly kind: "missing_key" | "timeout" | "api_failure" = "api_failure",
+    readonly status?: number,
   ) {
     super(message);
     this.name = "SarvamApiError";
@@ -32,7 +33,7 @@ export async function callSarvam(
   messages: SarvamMessage[],
   options: { apiKey?: string; signal?: AbortSignal; fetcher?: typeof fetch } = {},
 ): Promise<string> {
-  const apiKey = options.apiKey ?? process.env.SARVAM_API_KEY;
+  const apiKey = (options.apiKey ?? process.env.SARVAM_API_KEY)?.trim();
   if (!apiKey) {
     throw new SarvamApiError(
       "The assistant is not configured yet. Please try again later.",
@@ -62,6 +63,7 @@ export async function callSarvam(
       throw new SarvamApiError(
         `Sarvam chat completion failed with HTTP ${response.status}.`,
         "api_failure",
+        response.status,
       );
     }
 

@@ -14,6 +14,7 @@ export class GeminiApiError extends Error {
   constructor(
     message: string,
     readonly kind: "missing_key" | "timeout" | "api_failure" = "api_failure",
+    readonly status?: number,
   ) {
     super(message);
     this.name = "GeminiApiError";
@@ -97,16 +98,20 @@ export async function callGemini(
   }
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const vertexExpressUrl = `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const fetcher = options.fetcher ?? fetch;
   const timeoutSignal = options.signal ?? AbortSignal.timeout(GEMINI_REQUEST_TIMEOUT_MS);
 
-  const makeRequest = async () => {
-    return await fetcher(url, {
+  const makeRequest = async (targetUrl = url, includeGoogHeader = true) => {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (includeGoogHeader) {
+      headers["x-goog-api-key"] = apiKey;
+    }
+    return await fetcher(targetUrl, {
       method: "POST",
-      headers: {
-        "x-goog-api-key": apiKey,
-        "Content-Type": "application/json",
-      },
+      headers,
       body: JSON.stringify(requestBody),
       signal: timeoutSignal,
     });
@@ -119,6 +124,12 @@ export async function callGemini(
       // Retry once after about 1.5 seconds on HTTP 429
       await new Promise((resolve) => setTimeout(resolve, 1500));
       response = await makeRequest();
+    } else if (
+      apiKey.startsWith("AQ.") &&
+      (response.status === 400 || response.status === 401 || response.status === 403)
+    ) {
+      // Vertex AI Express Mode keys (prefixed with "AQ.") use the aiplatform publisher endpoint
+      response = await makeRequest(vertexExpressUrl, false);
     }
   } catch (error) {
     if (error instanceof GeminiApiError) throw error;
@@ -141,6 +152,7 @@ export async function callGemini(
     throw new GeminiApiError(
       `Gemini generateContent failed with HTTP ${response.status}.`,
       "api_failure",
+      response.status,
     );
   }
 
