@@ -29,7 +29,32 @@ function LoginForm() {
     try {
       const { createSupabaseBrowserClient } = await import("@/lib/supabase/client");
       const supabase = createSupabaseBrowserClient();
-      const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
+      const normalizedEmail = email.trim();
+      let { error: signInError } = await supabase.auth.signInWithPassword({
+        email: normalizedEmail,
+        password,
+      });
+
+      if (signInError && /email not confirmed/i.test(signInError.message)) {
+        try {
+          const confirmRes = await fetch("/api/auth/confirm", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: normalizedEmail }),
+          });
+          const confirmBody = (await confirmRes.json()) as { confirmed?: boolean };
+          if (confirmBody.confirmed) {
+            const retry = await supabase.auth.signInWithPassword({
+              email: normalizedEmail,
+              password,
+            });
+            signInError = retry.error;
+          }
+        } catch {
+          // Keep original signInError if confirmation helper fails
+        }
+      }
+
       if (signInError) throw new Error(signInError.message);
       navigateAcrossAuthBoundary(searchParams.get("next") ?? "/");
     } catch (submitError) {

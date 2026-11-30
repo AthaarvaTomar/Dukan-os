@@ -22,17 +22,51 @@ export default function SignupPage() {
     try {
       const { createSupabaseBrowserClient } = await import("@/lib/supabase/client");
       const supabase = createSupabaseBrowserClient();
+      const normalizedEmail = email.trim();
+      const trimmedShopName = shopName.trim();
       const { data, error: signUpError } = await supabase.auth.signUp({
-        email,
+        email: normalizedEmail,
         password,
         options: {
-          data: { full_name: fullName.trim() },
+          data: {
+            full_name: fullName.trim(),
+            shop_name: trimmedShopName,
+          },
           emailRedirectTo: `${window.location.origin}/auth/callback?next=/onboarding`,
         },
       });
       if (signUpError) throw new Error(signUpError.message);
 
-      if (!data.session) {
+      // When email confirmation is enabled in Supabase, signing up with an already
+      // registered email returns a user object with an empty identities array.
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        throw new Error("An account with this email already exists. Please sign in instead.");
+      }
+
+      let activeSession = data.session;
+      if (!activeSession && data.user) {
+        try {
+          const confirmRes = await fetch("/api/auth/confirm", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: normalizedEmail, userId: data.user.id }),
+          });
+          const confirmBody = (await confirmRes.json()) as { confirmed?: boolean };
+          if (confirmBody.confirmed) {
+            const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
+              email: normalizedEmail,
+              password,
+            });
+            if (!signInError && signInData.session) {
+              activeSession = signInData.session;
+            }
+          }
+        } catch {
+          // Fall back to standard email confirmation prompt below
+        }
+      }
+
+      if (!activeSession) {
         setInfo(
           "Account created. Check your email for a confirmation link, then sign in to finish setting up your shop.",
         );
@@ -41,7 +75,7 @@ export default function SignupPage() {
       }
 
       const { error: businessError } = await supabase.rpc("create_business_for_owner", {
-        p_name: shopName.trim(),
+        p_name: trimmedShopName,
       });
       if (businessError) throw new Error(businessError.message);
       navigateAcrossAuthBoundary("/");

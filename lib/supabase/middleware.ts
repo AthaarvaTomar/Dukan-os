@@ -9,6 +9,14 @@ function matchesPrefix(pathname: string, paths: readonly string[]): boolean {
   return paths.some((p) => (p === "/" ? pathname === "/" : pathname === p || pathname.startsWith(`${p}/`)));
 }
 
+function redirectWithCookies(redirectUrl: URL, sourceResponse: NextResponse): NextResponse {
+  const redirectResponse = NextResponse.redirect(redirectUrl);
+  for (const cookie of sourceResponse.cookies.getAll()) {
+    redirectResponse.cookies.set(cookie);
+  }
+  return redirectResponse;
+}
+
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
 
@@ -16,6 +24,23 @@ export async function updateSession(request: NextRequest) {
   if (!env) {
     // Supabase not configured yet: leave routing alone so demo/dev still works.
     return { response, user: null, configured: false };
+  }
+
+  const { pathname, searchParams } = request.nextUrl;
+
+  // If Supabase redirected an email confirmation, magic link, or password recovery
+  // callback to the Site URL root (e.g. `/?code=...` or `/?token_hash=...&type=...`)
+  // instead of `/auth/callback`, forward it to `/auth/callback` with all query params intact.
+  if (
+    pathname !== "/auth/callback" &&
+    (searchParams.has("code") || (searchParams.has("token_hash") && searchParams.has("type")))
+  ) {
+    const callbackUrl = request.nextUrl.clone();
+    callbackUrl.pathname = "/auth/callback";
+    if (!callbackUrl.searchParams.has("next") && pathname !== "/" && !matchesPrefix(pathname, AUTH_PATHS)) {
+      callbackUrl.searchParams.set("next", pathname);
+    }
+    return { response: NextResponse.redirect(callbackUrl), user: null, configured: true };
   }
 
   const supabase = createServerClient(env.url, env.anonKey, {
@@ -39,7 +64,6 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const { pathname } = request.nextUrl;
   // Never guard /auth/callback — confirmation and password-reset links arrive unauthenticated.
   const isProtected = matchesPrefix(pathname, PROTECTED_PATHS);
   const isAuthPage = matchesPrefix(pathname, AUTH_PATHS);
@@ -48,14 +72,14 @@ export async function updateSession(request: NextRequest) {
     const redirectUrl = request.nextUrl.clone();
     redirectUrl.pathname = "/login";
     redirectUrl.searchParams.set("next", pathname);
-    return { response: NextResponse.redirect(redirectUrl), user, configured: true };
+    return { response: redirectWithCookies(redirectUrl, response), user, configured: true };
   }
 
   if (user && isAuthPage) {
     const redirectUrl = request.nextUrl.clone();
     redirectUrl.pathname = "/";
     redirectUrl.search = "";
-    return { response: NextResponse.redirect(redirectUrl), user, configured: true };
+    return { response: redirectWithCookies(redirectUrl, response), user, configured: true };
   }
 
   return { response, user, configured: true };

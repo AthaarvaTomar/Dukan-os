@@ -23,6 +23,14 @@ export default function OnboardingPage() {
           navigateAcrossAuthBoundary("/", true);
           return;
         }
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (!active) return;
+        const metadataShopName = (user?.user_metadata?.shop_name as string | undefined)?.trim();
+        if (metadataShopName) {
+          setShopName((prev) => prev || metadataShopName);
+        }
         setChecking(false);
       } catch {
         if (active) setChecking(false);
